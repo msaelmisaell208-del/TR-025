@@ -920,6 +920,7 @@ $('clear').onclick=async()=>{
   say('No se pudieron borrar los escaneos: '+err.message,'err');
  }
 };
+
 $('export').onclick=async()=>{
  try{
   if(!activeSheetId)throw new Error('No hay una entrega seleccionada.');
@@ -932,78 +933,138 @@ $('export').onclick=async()=>{
 
   if(sheetError)throw sheetError;
 
-  const fecha=v=>v
-   ?new Date(v).toLocaleString('es-MX')
-   :'';
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({
+   '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
 
-  const metadata=[
-   ['DATOS DE ENTREGA',''],
-   ['Cliente',sheet.client||''],
-   ['Responsable',sheet.responsible||''],
-   ['Estado',sheet.status||''],
-   ['Fecha y hora de llegada',fecha(sheet.arrival_at)],
-   ['Fecha y hora de salida',fecha(sheet.departure_at)],
-   ['Observaciones',sheet.observations||''],
-   ['Total de registros',scans.length],
-   ['Huellas ocupadas',new Set(scans.map(s=>Math.ceil(Number(s.position)/2))).size],
-   ['','','']
-  ];
+  const fecha=v=>v?new Date(v).toLocaleString('es-MX'):'';
 
-  const header=[
-   'Huella',
-   'Posicion',
-   'Nivel',
-   'Tipo de huella',
-   'CMP PN',
-   'Referencia columna B',
-   'Codigo original escaneado',
-   'Shipment planned',
-   'Pallets columna D',
-   'Posiciones plan',
-   'Parcial'
-  ];
-
-  const details=scans.map(s=>{
+  const tablaDetalles=scans.map(s=>{
    const pos=Number(s.position);
-   const footprint=Math.ceil(pos/2);
-   const level=pos%2===1?'A':'B';
-   const type=s.stackType||stackLayout[footprint-1]||'sencillo';
+   const huella=Math.ceil(pos/2);
+   const nivel=pos%2===1?'A':'B';
+   const tipo=s.stackType||stackLayout[huella-1]||'sencillo';
 
-   return [
-    footprint,
-    pos,
-    type==='doble'?level:'Sencilla',
-    type,
-    s.cmp,
-    s.barcode,
-    s.barcodeOriginal||s.barcode||'',
-    s.shipment,
-    s.pallets,
-    s.plannedPositions,
-    s.partial?'Sí':'No'
-   ];
-  });
+   return `<tr>
+    <td>${huella}</td>
+    <td>${pos}</td>
+    <td>${tipo==='doble'?nivel:'Sencilla'}</td>
+    <td>${esc(tipo)}</td>
+    <td>${esc(s.cmp)}</td>
+    <td>${esc(s.barcode)}</td>
+    <td>${esc(s.barcodeOriginal||s.barcode||'')}</td>
+    <td>${esc(s.shipment)}</td>
+    <td>${esc(s.pallets)}</td>
+    <td>${esc(s.plannedPositions)}</td>
+    <td>${s.partial?'Sí':'No'}</td>
+   </tr>`;
+  }).join('');
 
-  const lines=[...metadata,header,...details];
+  let mapa='';
 
-  const csv=lines.map(r=>
-   r.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(';')
-  ).join('\r\n');
+  for(let fila=0;fila<22;fila++){
+   mapa+='<tr>';
 
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(
-   new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})
+   for(let columna=0;columna<3;columna++){
+    const numero=fila*3+columna+1;
+    const tipo=stackLayout[numero-1]||'sencillo';
+
+    const piezas=scans.filter(s=>
+     Math.ceil(Number(s.position)/2)===numero
+    );
+
+    let contenido='';
+
+    if(tipo==='doble'){
+     const piezaA=piezas.find(s=>Number(s.position)===numero*2-1);
+     const piezaB=piezas.find(s=>Number(s.position)===numero*2);
+
+     contenido=`
+      <div><b>A:</b> ${piezaA?esc(piezaA.cmp||piezaA.barcode):'Vacía'}</div>
+      <hr>
+      <div><b>B:</b> ${piezaB?esc(piezaB.cmp||piezaB.barcode):'Vacía'}</div>`;
+    }else{
+     contenido=piezas.length
+      ?esc(piezas.map(s=>s.cmp||s.barcode).join(', '))
+      :'Vacía';
+    }
+
+    mapa+=`<td class="huella">
+     <b>Huella ${numero}</b>
+     <div class="tipo">${tipo==='doble'?'DOBLE':'SENCILLA'}</div>
+     ${contenido}
+    </td>`;
+   }
+
+   mapa+='</tr>';
+  }
+
+  const html=`
+  <html>
+  <head>
+   <meta charset="UTF-8">
+   <style>
+    body{font-family:Arial,sans-serif;font-size:11px}
+    h1,h2{text-align:center}
+    table{border-collapse:collapse;width:100%;margin-bottom:18px}
+    th,td{border:1px solid #555;padding:6px;text-align:left}
+    th{background:#d9eaf7}
+    .datos td:first-child{font-weight:bold;background:#eee;width:25%}
+    .huella{width:33.33%;height:75px;vertical-align:top}
+    .huella b{font-size:12px}
+    .tipo{font-size:10px;color:#444;margin:4px 0}
+    .huella hr{border:0;border-top:1px solid #aaa}
+   </style>
+  </head>
+  <body>
+   <h1>TR-025 - REPORTE DE ENTREGA</h1>
+
+   <h2>Datos de entrega</h2>
+   <table class="datos">
+    <tr><td>Cliente</td><td>${esc(sheet.client)}</td></tr>
+    <tr><td>Responsable</td><td>${esc(sheet.responsible)}</td></tr>
+    <tr><td>Estado</td><td>${esc(sheet.status)}</td></tr>
+    <tr><td>Fecha y hora de llegada</td><td>${esc(fecha(sheet.arrival_at))}</td></tr>
+    <tr><td>Fecha y hora de salida</td><td>${esc(fecha(sheet.departure_at))}</td></tr>
+    <tr><td>Observaciones</td><td>${esc(sheet.observations)}</td></tr>
+    <tr><td>Total de registros</td><td>${scans.length}</td></tr>
+   </table>
+
+   <h2>Huella física del transporte TR-025</h2>
+   <table><tbody>${mapa}</tbody></table>
+
+   <h2>Detalle de piezas cargadas</h2>
+   <table>
+    <tr>
+     <th>Huella</th><th>Posición</th><th>Nivel</th>
+     <th>Tipo</th><th>CMP PN</th><th>Referencia</th>
+     <th>Código original</th><th>Shipment planned</th>
+     <th>Pallets</th><th>Posiciones plan</th><th>Parcial</th>
+    </tr>
+    ${tablaDetalles}
+   </table>
+  </body>
+  </html>`;
+
+  const blob=new Blob(
+   ['\ufeff'+html],
+   {type:'application/vnd.ms-excel;charset=utf-8'}
   );
-  a.download='TR-025-reporte-entrega.csv';
-  a.click();
-  URL.revokeObjectURL(a.href);
 
-  say('Reporte de entrega exportado correctamente.','ok');
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;
+  a.download='TR-025-huella-transporte.xls';
+  a.click();
+  URL.revokeObjectURL(url);
+
+  say('Reporte visual de huellas exportado correctamente.','ok');
 
  }catch(err){
   say('No se pudo exportar el reporte: '+err.message,'err');
  }
 };
+
 render();
 </script>
 </body></html>

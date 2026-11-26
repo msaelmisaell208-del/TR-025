@@ -538,7 +538,14 @@ async function loadGlobalShipment(data, sourceName='Global Shipment'){
    const r=rows[i]||[];
    const a=norm(r[0]),b=norm(r[1]);
    const c=r[2],d=r[3];
-
+console.log('LECTURA GLOBAL:', {
+ fila:i+1,
+ cmp:a,
+ referencia:b,
+ shipmentOriginal:c,
+ shipmentTipo:typeof c,
+ pallets:d
+});
    const isHeader=String(a).trim().toLowerCase()==='cmp pn' && b!=='';
 
    if(isHeader){

@@ -928,6 +928,7 @@ $('clear').onclick=async()=>{
  }
 };
 
+
 $('export').onclick=async()=>{
  try{
   if(!activeSheetId)throw new Error('No hay una entrega seleccionada.');
@@ -946,17 +947,74 @@ $('export').onclick=async()=>{
 
   const fecha=v=>v?new Date(v).toLocaleString('es-MX'):'';
 
-  const tablaDetalles=scans.map(s=>{
+  const piezaEn=(numero,nivel)=>{
+   const posicion=nivel==='A'?numero*2-1:numero*2;
+   return scans.find(s=>Number(s.position)===posicion);
+  };
+
+  const celda=(numero)=>{
+   const tipo=stackLayout[numero-1]||'sencillo';
+   const piezas=scans.filter(s=>
+    Math.ceil(Number(s.position)/2)===numero
+   );
+
+   let contenido='';
+
+   if(tipo==='doble'){
+    const a=piezaEn(numero,'A');
+    const b=piezaEn(numero,'B');
+
+    contenido=`
+     <div class="nivel"><b>A:</b> ${a?esc(a.cmp||a.barcode):''}</div>
+     <div class="nivel"><b>B:</b> ${b?esc(b.cmp||b.barcode):''}</div>`;
+   }else{
+    contenido=piezas.length
+     ?esc(piezas.map(s=>s.cmp||s.barcode).join(', '))
+     :'';
+   }
+
+   return `<td class="huella">
+    <div class="numero">${numero}</div>
+    <div class="contenido">${contenido}</div>
+   </td>`;
+  };
+
+  let filas='';
+
+  for(let fila=0;fila<22;fila++){
+   const n1=fila*3+1;
+   const n2=fila*3+2;
+   const n3=fila*3+3;
+
+   let lateral='';
+
+   if(fila===0){
+    lateral=`<td class="lateral observaciones" rowspan="16">
+     <b>OBSERVACIONES</b>
+     <div>${esc(sheet.observations)}</div>
+    </td>`;
+   }
+
+   if(fila===16){
+    lateral=`<td class="lateral firma" rowspan="6">
+     <b>FIRMA Y NO. DE NÓMINA</b>
+     <div>${esc(sheet.responsible)}</div>
+    </td>`;
+   }
+
+   filas+=`<tr>${lateral}${celda(n1)}${celda(n2)}${celda(n3)}</tr>`;
+  }
+
+  const detalles=scans.map(s=>{
    const pos=Number(s.position);
    const huella=Math.ceil(pos/2);
-   const nivel=pos%2===1?'A':'B';
    const tipo=s.stackType||stackLayout[huella-1]||'sencillo';
+   const nivel=pos%2===1?'A':'B';
 
    return `<tr>
     <td>${huella}</td>
     <td>${pos}</td>
     <td>${tipo==='doble'?nivel:'Sencilla'}</td>
-    <td>${esc(tipo)}</td>
     <td>${esc(s.cmp)}</td>
     <td>${esc(s.barcode)}</td>
     <td>${esc(s.barcodeOriginal||s.barcode||'')}</td>
@@ -967,89 +1025,140 @@ $('export').onclick=async()=>{
    </tr>`;
   }).join('');
 
-  let mapa='';
-
-  for(let fila=0;fila<22;fila++){
-   mapa+='<tr>';
-
-   for(let columna=0;columna<3;columna++){
-    const numero=fila*3+columna+1;
-    const tipo=stackLayout[numero-1]||'sencillo';
-
-    const piezas=scans.filter(s=>
-     Math.ceil(Number(s.position)/2)===numero
-    );
-
-    let contenido='';
-
-    if(tipo==='doble'){
-     const piezaA=piezas.find(s=>Number(s.position)===numero*2-1);
-     const piezaB=piezas.find(s=>Number(s.position)===numero*2);
-
-     contenido=`
-      <div><b>A:</b> ${piezaA?esc(piezaA.cmp||piezaA.barcode):'Vacía'}</div>
-      <hr>
-      <div><b>B:</b> ${piezaB?esc(piezaB.cmp||piezaB.barcode):'Vacía'}</div>`;
-    }else{
-     contenido=piezas.length
-      ?esc(piezas.map(s=>s.cmp||s.barcode).join(', '))
-      :'Vacía';
-    }
-
-    mapa+=`<td class="huella">
-     <b>Huella ${numero}</b>
-     <div class="tipo">${tipo==='doble'?'DOBLE':'SENCILLA'}</div>
-     ${contenido}
-    </td>`;
-   }
-
-   mapa+='</tr>';
-  }
-
   const html=`
   <html>
   <head>
    <meta charset="UTF-8">
    <style>
-    body{font-family:Arial,sans-serif;font-size:11px}
-    h1,h2{text-align:center}
-    table{border-collapse:collapse;width:100%;margin-bottom:18px}
-    th,td{border:1px solid #555;padding:6px;text-align:left}
-    th{background:#d9eaf7}
-    .datos td:first-child{font-weight:bold;background:#eee;width:25%}
-    .huella{width:33.33%;height:75px;vertical-align:top}
-    .huella b{font-size:12px}
-    .tipo{font-size:10px;color:#444;margin:4px 0}
-    .huella hr{border:0;border-top:1px solid #aaa}
+    @page{size:letter portrait;margin:8mm}
+    *{box-sizing:border-box}
+    body{font-family:Arial,sans-serif;margin:0;color:#111}
+    .hoja{width:100%;max-width:190mm;margin:auto}
+    .encabezado{
+     margin-left:35%;
+     border:1px solid #111;
+     text-align:center;
+     font-weight:bold;
+     padding:5px;
+     font-size:13px
+    }
+    .cliente{
+     margin-left:35%;
+     border:1px solid #111;
+     border-top:0;
+     padding:7px;
+     height:27px;
+     font-size:11px
+    }
+    .plano{
+     width:100%;
+     border-collapse:collapse;
+     table-layout:fixed
+    }
+    .plano td{border:1px solid #111}
+    .plano .lateral{
+     width:35%;
+     vertical-align:top;
+     text-align:center;
+     font-size:12px;
+     padding:5px
+    }
+    .observaciones{height:16px}
+    .firma{height:16px}
+    .lateral div{
+     margin-top:18px;
+     text-align:left;
+     font-size:11px
+    }
+    .plano .huella{
+     width:21.66%;
+     height:34px;
+     position:relative;
+     vertical-align:middle;
+     padding:2px 22px 2px 4px;
+     overflow:hidden
+    }
+    .numero{
+     position:absolute;
+     right:2px;
+     top:50%;
+     transform:translateY(-50%);
+     width:18px;
+     height:17px;
+     border:1px solid #111;
+     text-align:center;
+     font-size:10px;
+     line-height:16px
+    }
+    .contenido{
+     font-size:9px;
+     overflow-wrap:anywhere;
+     text-align:center
+    }
+    .nivel{
+     min-height:12px;
+     line-height:12px
+    }
+    .nivel+.nivel{border-top:1px solid #888}
+    .trasera,.puertas{
+     margin-left:35%;
+     border:1px solid #111;
+     text-align:center;
+     font-weight:bold;
+     padding:5px;
+     font-size:12px
+    }
+    .puertas{border-top:0}
+    .datos,.detalle{
+     margin-top:15px;
+     font-size:10px
+    }
+    .datos td,.detalle td,.detalle th{
+     border:1px solid #555;
+     padding:4px
+    }
+    .datos,.detalle{width:100%;border-collapse:collapse}
+    .datos td:first-child{font-weight:bold;width:30%}
+    .detalle th{background:#ddd}
+    .salto{page-break-before:always}
+    @media print{
+     body{margin:0}
+     .hoja{max-width:none}
+    }
    </style>
   </head>
   <body>
-   <h1>TR-025 - REPORTE DE ENTREGA</h1>
+   <div class="hoja">
+    <div class="encabezado">PARTE DELANTERA DEL TRANSPORTE</div>
+    <div class="cliente"><b>CLIENTE:</b> ${esc(sheet.client)}</div>
 
-   <h2>Datos de entrega</h2>
-   <table class="datos">
-    <tr><td>Cliente</td><td>${esc(sheet.client)}</td></tr>
-    <tr><td>Responsable</td><td>${esc(sheet.responsible)}</td></tr>
-    <tr><td>Estado</td><td>${esc(sheet.status)}</td></tr>
-    <tr><td>Fecha y hora de llegada</td><td>${esc(fecha(sheet.arrival_at))}</td></tr>
-    <tr><td>Fecha y hora de salida</td><td>${esc(fecha(sheet.departure_at))}</td></tr>
-    <tr><td>Observaciones</td><td>${esc(sheet.observations)}</td></tr>
-    <tr><td>Total de registros</td><td>${scans.length}</td></tr>
-   </table>
+    <table class="plano">
+     <tbody>${filas}</tbody>
+    </table>
 
-   <h2>Huella física del transporte TR-025</h2>
-   <table><tbody>${mapa}</tbody></table>
+    <div class="trasera">PARTE TRASERA DEL TRANSPORTE</div>
+    <div class="puertas">PUERTAS</div>
 
-   <h2>Detalle de piezas cargadas</h2>
-   <table>
-    <tr>
-     <th>Huella</th><th>Posición</th><th>Nivel</th>
-     <th>Tipo</th><th>CMP PN</th><th>Referencia</th>
-     <th>Código original</th><th>Shipment planned</th>
-     <th>Pallets</th><th>Posiciones plan</th><th>Parcial</th>
-    </tr>
-    ${tablaDetalles}
-   </table>
+    <table class="datos">
+     <tr><td>Responsable</td><td>${esc(sheet.responsible)}</td></tr>
+     <tr><td>Estado</td><td>${esc(sheet.status)}</td></tr>
+     <tr><td>Fecha y hora de llegada</td><td>${esc(fecha(sheet.arrival_at))}</td></tr>
+     <tr><td>Fecha y hora de salida</td><td>${esc(fecha(sheet.departure_at))}</td></tr>
+    </table>
+
+    <div class="salto">
+     <h2>DETALLE DE PIEZAS CARGADAS</h2>
+     <table class="detalle">
+      <tr>
+       <th>Huella</th><th>Posición</th><th>Nivel</th>
+       <th>CMP PN</th><th>Referencia</th><th>Código original</th>
+       <th>Shipment planned</th><th>Pallets</th>
+       <th>Posiciones plan</th><th>Parcial</th>
+      </tr>
+      ${detalles}
+     </table>
+    </div>
+   </div>
   </body>
   </html>`;
 
@@ -1061,17 +1170,13 @@ $('export').onclick=async()=>{
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
   a.href=url;
-  a.download='TR-025-huella-transporte.xls';
+  a.download='TR-025-hoja-de-huellas.xls';
   a.click();
   URL.revokeObjectURL(url);
 
-  say('Reporte visual de huellas exportado correctamente.','ok');
+  say('Hoja de huellas exportada correctamente.','ok');
 
  }catch(err){
-  say('No se pudo exportar el reporte: '+err.message,'err');
+  say('No se pudo exportar la hoja: '+err.message,'err');
  }
 };
-
-render();
-</script>
-</body></html>
